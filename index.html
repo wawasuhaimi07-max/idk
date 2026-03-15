@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Earth Hero Mirror Game 🌍</title>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/vision_bundle.js" crossorigin="anonymous"></script>
+    <style>
+        body { margin: 0; background: #e0f7fa; font-family: sans-serif; display: flex; flex-direction: column; align-items: center; height: 100vh; overflow: hidden; }
+        #card { background: white; padding: 20px; border-radius: 20px; margin: 20px; text-align: center; width: 85%; box-shadow: 0 5px 15px rgba(0,0,0,0.1); }
+        #instruction { font-size: 1.2rem; color: #2e7d32; font-weight: bold; margin-bottom: 10px; }
+        /* The Mirror Fix: ScaleX(-1) makes the video look like a mirror */
+        #video-container { width: 280px; height: 210px; border-radius: 20px; overflow: hidden; border: 5px solid white; transform: scaleX(-1); }
+        #webcam { width: 100%; height: 100%; object-fit: cover; }
+    </style>
+</head>
+<body>
+
+    <div id="card">
+        <div id="emoji" style="font-size: 80px;">🌍</div>
+        <div id="text" style="font-size: 1.5rem; margin-top: 10px;">Loading...</div>
+    </div>
+
+    <div id="instruction">
+        TILT RIGHT = YES ✅ <br>
+        TILT LEFT = NO ❌
+    </div>
+
+    <div id="video-container">
+        <video id="webcam" autoplay playsinline></video>
+    </div>
+
+<script type="module">
+    import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3";
+
+    const scenarios = [
+        { text: "Planting a tree 🌱", good: true },
+        { text: "Littering trash 🗑️", good: false },
+        { text: "Recycling bottles ♻️", good: true },
+        { text: "Wasting water 🚿", good: false }
+    ];
+
+    let currentIdx = 0, faceLandmarker, canAnswer = true;
+
+    async function setup() {
+        const resolver = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm");
+        faceLandmarker = await FaceLandmarker.createFromOptions(resolver, {
+            baseOptions: { modelAssetPath: `https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task`, delegate: "GPU" },
+            runningMode: "VIDEO"
+        });
+        const video = document.getElementById("webcam");
+        // Using facingMode: "user" specifically for front camera on mobile
+        video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+        video.addEventListener("loadeddata", predict);
+        updateUI();
+    }
+
+    function updateUI() { document.getElementById("text").innerText = scenarios[currentIdx].text; }
+
+    async function predict() {
+        const video = document.getElementById("webcam");
+        const results = faceLandmarker.detectForVideo(video, performance.now());
+        
+        if (results.faceLandmarks?.length > 0 && canAnswer) {
+            const landmarks = results.faceLandmarks[0];
+            // By using landmarks[33] and [263], we get eye heights.
+            // On a mirrored video, the "left" eye visually is actually on the right side of the sensor data.
+            // This logic is now flipped to match the mirror view:
+            const tilt = landmarks[33].y - landmarks[263].y;
+
+            // Logic: Tilt Right = Yes, Tilt Left = No
+            if (tilt > 0.08) handle(false);      // Tilt Left (Visual)
+            else if (tilt < -0.08) handle(true); // Tilt Right (Visual)
+        }
+        requestAnimationFrame(predict);
+    }
+
+    function handle(isYes) {
+        canAnswer = false;
+        alert(isYes === scenarios[currentIdx].good ? "Correct! 🌟" : "Try again! 🌍");
+        currentIdx = (currentIdx + 1) % scenarios.length;
+        updateUI();
+        setTimeout(() => canAnswer = true, 2000);
+    }
+
+    setup();
+</script>
+</body>
+</html>
